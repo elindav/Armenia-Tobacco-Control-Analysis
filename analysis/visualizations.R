@@ -1,19 +1,51 @@
 # visualizations.R -- all figures. Colour = scenario; observed points are shapes, projections are ribbons (95% interval).
 SC_COL <- c(S1_BAU = "#7f7f7f", S2_Enforcement = "#1f77b4", S3_Comprehensive = "#d62728")
 theme_proj <- function() theme_minimal(base_size = 12) + theme(legend.position = "bottom", plot.title = element_text(face = "bold"), plot.caption = element_text(size = 8, hjust = 0))
-CAP <- "Calibrated epidemiological scenario projections (parameter uncertainty only), not validated forecasts. Baseline: GLOBOCAN 2024 / WHO 2023 estimates (modelled)."
+CAP_RAW <- "Calibrated epidemiological scenario projections (parameter uncertainty only), not validated forecasts. Baseline: GLOBOCAN 2024 / WHO 2023 estimates (modelled)."
+CAP <- paste(strwrap(CAP_RAW, 105), collapse = "\n")
+wrapt <- function(x, w = 100) paste(strwrap(x, w), collapse = "\n")
+# spread end labels so they never overlap (display only): minimum gap = 6% of the plotted range
+spread_y <- function(y, gap) { o <- order(y); y2 <- y; for (i in seq_along(o)[-1]) y2[o[i]] <- max(y[o[i]], y2[o[i - 1]] + gap); y2 - (mean(y2) - mean(y)) }
 save_fig <- function(p, name, w = 9, h = 5.5) ggsave(file.path(PATHS$figures, name), p, width = w, height = h, dpi = 300)
 lab_sc <- function(x) factor(x, levels = SCENARIOS$id, labels = SCENARIOS$label)
 
+# Presentation only: distinct line types, light uncertainty bands, direct end labels. No numbers are changed.
+SC_LTY <- c(S1_BAU = "dashed", S2_Enforcement = "solid", S3_Comprehensive = "solid")
+SC_COL <- c(S1_BAU = "#4d4d4d", S2_Enforcement = "#0072B2", S3_Comprehensive = "#D55E00")
+
 proj_plot <- function(sim, outcome, title, ylab, pct = FALSE) {
   d <- mc_summary(sim$arr, outcome, sim$years); d$scenario <- lab_sc(d$scenario); f <- if (pct) 100 else 1
-  cols <- setNames(SC_COL, SCENARIOS$label)
-  ggplot(d, aes(year, median * f, colour = scenario, fill = scenario)) +
-    geom_ribbon(aes(ymin = lo95 * f, ymax = hi95 * f), alpha = 0.15, colour = NA) + geom_line(linewidth = 1) +
-    geom_vline(xintercept = 2024, linetype = 2, colour = "grey40") +
+  cols <- setNames(SC_COL, SCENARIOS$label); ltys <- setNames(SC_LTY, SCENARIOS$label)
+  last <- d[d$year == max(d$year), ]; last$ly <- spread_y(last$median * f, 0.06 * diff(range(c(d$lo95, d$hi95) * f)))
+  ggplot(d, aes(year, median * f, colour = scenario, fill = scenario, linetype = scenario)) +
+    geom_ribbon(aes(ymin = lo95 * f, ymax = hi95 * f), alpha = 0.06, colour = NA) + geom_line(linewidth = 1.5) +
+    geom_vline(xintercept = 2024, linetype = 3, colour = "grey50") +
     annotate("text", x = 2024.1, y = -Inf, label = "baseline year", hjust = 0, vjust = -0.5, size = 3, colour = "grey30") +
-    scale_colour_manual(values = cols) + scale_fill_manual(values = cols) + scale_x_continuous(breaks = seq(2024, 2034, 2)) +
-    labs(title = title, y = ylab, x = NULL, colour = NULL, fill = NULL, caption = CAP) + theme_proj()
+    geom_text(data = last, aes(y = ly, label = formatC(median * f, format = "f", digits = if (pct) 1 else 0)), hjust = -0.35, fontface = "bold", size = 3.6, show.legend = FALSE) +
+    scale_colour_manual(values = cols) + scale_fill_manual(values = cols) + scale_linetype_manual(values = ltys) +
+    scale_x_continuous(breaks = seq(2024, 2034, 2), expand = expansion(mult = c(0.02, 0.10))) +
+    guides(colour = guide_legend(nrow = 3, override.aes = list(linewidth = 1.6)), linetype = guide_legend(nrow = 3), fill = "none") +
+    labs(title = title, subtitle = wrapt("Lines = median; faint bands = 95% parameter-uncertainty interval. The bands overlap heavily, so see the companion figure (names ending in b) for the gap between scenarios."),
+         y = ylab, x = NULL, colour = NULL, fill = NULL, linetype = NULL, caption = CAP) + theme_proj()
+}
+
+# Companion plot: paired difference from business as usual (same Monte Carlo draws), where the scenario gap is visible.
+diff_plot <- function(sim, outcome, title, ylab, pct = FALSE) {
+  f <- if (pct) 100 else 1; arr <- sim$arr
+  d <- do.call(rbind, lapply(SCENARIOS$id[-1], function(s) {
+    dd <- (arr[, , s, outcome] - arr[, , "S1_BAU", outcome]) * f
+    data.frame(scenario = s, year = sim$years, median = apply(dd, 2, median), lo = apply(dd, 2, quantile, 0.025), hi = apply(dd, 2, quantile, 0.975))
+  }))
+  d$scenario <- lab_sc(d$scenario); cols <- setNames(SC_COL[-1], SCENARIOS$label[-1])
+  last <- d[d$year == max(d$year), ]; last$ly <- spread_y(last$median, 0.06 * diff(range(c(d$lo, d$hi))))
+  ggplot(d, aes(year, median, colour = scenario, fill = scenario)) +
+    geom_hline(yintercept = 0, colour = "#4d4d4d", linetype = "dashed", linewidth = 1) +
+    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.12, colour = NA) + geom_line(linewidth = 1.5) +
+    geom_text(data = last, aes(y = ly, label = formatC(median, format = "f", digits = 1)), hjust = -0.35, fontface = "bold", size = 3.6, show.legend = FALSE) +
+    scale_colour_manual(values = cols) + scale_fill_manual(values = cols) +
+    scale_x_continuous(breaks = seq(2024, 2034, 2), expand = expansion(mult = c(0.02, 0.10))) +
+    labs(title = title, subtitle = wrapt("Difference from business as usual (dashed zero line), computed draw by draw; band = 95% interval of the difference."),
+         y = ylab, x = NULL, colour = NULL, fill = NULL, caption = CAP) + theme_proj()
 }
 
 make_all_figures <- function(dat, sim, sens, pol) {
@@ -29,9 +61,13 @@ make_all_figures <- function(dat, sim, sens, pol) {
   # 3-4 smoking projections
   save_fig(proj_plot(sim, "prev_m", "Male current cigarette smoking prevalence (15+): scenarios 2024-2034", "Prevalence (%)", TRUE), "02_male_smoking_projection.png")
   save_fig(proj_plot(sim, "prev_f", "Female current cigarette smoking prevalence (15+): scenarios 2024-2034", "Prevalence (%)", TRUE), "03_female_smoking_projection.png")
+  save_fig(diff_plot(sim, "prev_m", "Male smoking prevalence: change vs business as usual", "Percentage points", TRUE), "02b_male_smoking_difference_vs_BAU.png")
+  save_fig(diff_plot(sim, "prev_f", "Female smoking prevalence: change vs business as usual", "Percentage points", TRUE), "03b_female_smoking_difference_vs_BAU.png")
   # 5-7 cancer
   save_fig(proj_plot(sim, "cases_t", "Projected lung cancer incidence (new cases per year)", "Cases per year"), "04_lung_incidence_total.png")
   save_fig(proj_plot(sim, "deaths_t", "Projected lung cancer mortality (deaths per year)", "Deaths per year"), "05_lung_mortality_total.png")
+  save_fig(diff_plot(sim, "cases_t", "Lung cancer incidence: change vs business as usual", "Cases per year"), "04b_lung_incidence_difference_vs_BAU.png")
+  save_fig(diff_plot(sim, "deaths_t", "Lung cancer mortality: change vs business as usual", "Deaths per year"), "05b_lung_mortality_difference_vs_BAU.png")
   sx <- rbind(transform(mc_summary(sim$arr, "cases_m", sim$years), sex = "Male", what = "Incidence"), transform(mc_summary(sim$arr, "cases_f", sim$years), sex = "Female", what = "Incidence"),
               transform(mc_summary(sim$arr, "deaths_m", sim$years), sex = "Male", what = "Mortality"), transform(mc_summary(sim$arr, "deaths_f", sim$years), sex = "Female", what = "Mortality"))
   sx$scenario <- lab_sc(sx$scenario); cols <- setNames(SC_COL, SCENARIOS$label)
