@@ -16,16 +16,16 @@ SC_COL <- c(S1_BAU = "#4d4d4d", S2_Enforcement = "#0072B2", S3_Comprehensive = "
 proj_plot <- function(sim, outcome, title, ylab, pct = FALSE) {
   d <- mc_summary(sim$arr, outcome, sim$years); d$scenario <- lab_sc(d$scenario); f <- if (pct) 100 else 1
   cols <- setNames(SC_COL, SCENARIOS$label); ltys <- setNames(SC_LTY, SCENARIOS$label)
-  last <- d[d$year == max(d$year), ]; last$ly <- spread_y(last$median * f, 0.06 * diff(range(c(d$lo95, d$hi95) * f)))
+  last <- d[d$year == max(d$year), ]; last$ly <- spread_y(last$median * f, 0.07 * diff(range(d$median * f)))
   ggplot(d, aes(year, median * f, colour = scenario, fill = scenario, linetype = scenario)) +
-    geom_ribbon(aes(ymin = lo95 * f, ymax = hi95 * f), alpha = 0.06, colour = NA) + geom_line(linewidth = 1.5) +
+    geom_line(linewidth = 1.6) +
     geom_vline(xintercept = 2024, linetype = 3, colour = "grey50") +
     annotate("text", x = 2024.1, y = -Inf, label = "baseline year", hjust = 0, vjust = -0.5, size = 3, colour = "grey30") +
-    geom_text(data = last, aes(y = ly, label = formatC(median * f, format = "f", digits = if (pct) 1 else 0)), hjust = -0.35, fontface = "bold", size = 3.6, show.legend = FALSE) +
+    geom_text(data = last, aes(y = ly, label = formatC(median * f, format = "f", digits = if (!pct) 0 else if (diff(range(d$median * f)) < 1) 2 else 1)), hjust = -0.35, fontface = "bold", size = 3.6, show.legend = FALSE) +
     scale_colour_manual(values = cols) + scale_fill_manual(values = cols) + scale_linetype_manual(values = ltys) +
     scale_x_continuous(breaks = seq(2024, 2034, 2), expand = expansion(mult = c(0.02, 0.10))) +
     guides(colour = guide_legend(nrow = 3, override.aes = list(linewidth = 1.6)), linetype = guide_legend(nrow = 3), fill = "none") +
-    labs(title = title, subtitle = wrapt("Lines = median; faint bands = 95% parameter-uncertainty interval. The bands overlap heavily, so see the companion figure (names ending in b) for the gap between scenarios."),
+    labs(title = title, subtitle = wrapt("Median of each scenario. Zoomed y-axis (does not start at zero). Uncertainty is shown in the companion figures (names ending in b).", 95),
          y = ylab, x = NULL, colour = NULL, fill = NULL, linetype = NULL, caption = CAP) + theme_proj()
 }
 
@@ -71,9 +71,11 @@ make_all_figures <- function(dat, sim, sens, pol) {
   sx <- rbind(transform(mc_summary(sim$arr, "cases_m", sim$years), sex = "Male", what = "Incidence"), transform(mc_summary(sim$arr, "cases_f", sim$years), sex = "Female", what = "Incidence"),
               transform(mc_summary(sim$arr, "deaths_m", sim$years), sex = "Male", what = "Mortality"), transform(mc_summary(sim$arr, "deaths_f", sim$years), sex = "Female", what = "Mortality"))
   sx$scenario <- lab_sc(sx$scenario); cols <- setNames(SC_COL, SCENARIOS$label)
-  p6 <- ggplot(sx, aes(year, median, colour = scenario, fill = scenario)) + geom_ribbon(aes(ymin = lo95, ymax = hi95), alpha = .15, colour = NA) + geom_line(linewidth = 1) +
-    facet_grid(what ~ sex, scales = "free_y") + scale_colour_manual(values = cols) + scale_fill_manual(values = cols) + scale_x_continuous(breaks = seq(2024, 2034, 5)) +
-    labs(title = "Sex-specific lung cancer projections", y = "Per year", x = NULL, colour = NULL, fill = NULL, caption = paste(CAP, "Sex split of deaths is model-derived.")) + theme_proj()
+  sx$panel <- paste(sx$what, sx$sex, sep = ": ")
+  p6 <- ggplot(sx, aes(year, median, colour = scenario, linetype = scenario)) + geom_line(linewidth = 1.5) +
+    facet_wrap(~panel, scales = "free_y", ncol = 2) + scale_colour_manual(values = cols) + scale_linetype_manual(values = setNames(SC_LTY, SCENARIOS$label)) + scale_x_continuous(breaks = seq(2024, 2034, 5)) +
+    guides(colour = guide_legend(nrow = 1, override.aes = list(linewidth = 1.6))) +
+    labs(title = "Sex-specific lung cancer projections", subtitle = wrapt("Median of each scenario; each panel has its own zoomed y-axis (not starting at zero). Uncertainty is in the companion figures."), y = "Per year", x = NULL, colour = NULL, linetype = NULL, caption = paste(CAP, "Sex split of deaths is model-derived.")) + theme_proj()
   save_fig(p6, "06_lung_cancer_by_sex.png", 10, 6.5)
   # 8 averted distribution
   nY <- length(sim$years); arr <- sim$arr
